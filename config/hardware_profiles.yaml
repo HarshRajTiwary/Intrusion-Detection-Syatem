@@ -1,0 +1,225 @@
+# Hardware Profiles for NVIDIA Jetson and Workstation targets
+# Each profile tunes resolution, inference intervals, model backends, and encoding
+# to match physical compute and memory limits.
+# Fully implemented TensorRT acceleration via Tegra X1 GPU worker.
+
+hardware_profiles:
+  jetson_nano_4gb:
+    description: "NVIDIA Jetson Nano 4GB (Maxwell 128 CUDA cores, JetPack 4.6.x / L4T R32.7.6)"
+    detector:
+      backend: "tensorrt"              # Fully accelerated via Tegra X1 TRT Engine
+      model_path: "yolo11n_fp16.engine" # Recommended: YOLO11n FP16 (52.6 FPS, 16.5 ms)
+      alternate_model_path: "yolov8n_fp16.engine" # Alternate: YOLOv8n FP16 (56.7 FPS, 15.6 ms)
+      onnx_path: "yolo11n.onnx"
+      imgsz: 320
+      precision: "fp16"
+      device: "cuda:0"
+      batch_size: 1
+    pipeline:
+      target_fps: 25
+      enable_motion_gating: true       # Run deep net only when motion candidate confirmed
+      skip_frames: 2                   # Process every 2nd frame under load
+      stale_frame_timeout_sec: 2.0
+    imaging:
+      enable_clahe: true
+      denoise_strength: 3
+    evidence:
+      record_video_clips: true
+      video_fourcc: "MJPG"             # Fast CPU/V4L2 fallback encoding
+      video_fps: 12
+      pre_event_buffer_seconds: 3.0
+      post_event_duration_seconds: 5.0
+
+  jetson_tx2:
+    description: "NVIDIA Jetson TX2 8GB (Pascal 256 CUDA cores, JetPack 4.6.x)"
+    detector:
+      backend: "tensorrt"
+      fallback_backend: "onnx"
+      model_path: "models/yolov8n_tx2_fp16.engine"
+      onnx_path: "models/yolov8n.onnx"
+      imgsz: 480
+      precision: "fp16"
+      device: "cuda:0"
+      batch_size: 1
+    pipeline:
+      target_fps: 18
+      enable_motion_gating: true
+      skip_frames: 1
+      stale_frame_timeout_sec: 1.5
+    imaging:
+      enable_clahe: true
+      denoise_strength: 3
+    evidence:
+      record_video_clips: true
+      video_fourcc: "avc1"
+      video_fps: 18
+      pre_event_buffer_seconds: 4.0
+      post_event_duration_seconds: 6.0
+
+  jetson_xavier_nx:
+    description: "NVIDIA Jetson Xavier NX (Volta 384 CUDA + 48 Tensor Cores)"
+    detector:
+      backend: "tensorrt"
+      fallback_backend: "pytorch"
+      model_path: "models/yolov8n_xavier_fp16.engine"
+      onnx_path: "models/yolov8n.onnx"
+      imgsz: 640
+      precision: "fp16"
+      device: "cuda:0"
+      batch_size: 1
+    pipeline:
+      target_fps: 25
+      enable_motion_gating: false      # Fast enough for continuous inference
+      skip_frames: 0
+      stale_frame_timeout_sec: 1.0
+    imaging:
+      enable_clahe: true
+      denoise_strength: 5
+    evidence:
+      record_video_clips: true
+      video_fourcc: "mp4v"
+      video_fps: 25
+      pre_event_buffer_seconds: 5.0
+      post_event_duration_seconds: 8.0
+
+  jetson_agx_xavier:
+    description: "NVIDIA Jetson AGX Xavier (Volta 512 CUDA + 64 Tensor Cores)"
+    detector:
+      backend: "tensorrt"
+      fallback_backend: "pytorch"
+      model_path: "models/yolov8s_agx_fp16.engine"
+      onnx_path: "models/yolov8s.onnx"
+      imgsz: 640
+      precision: "fp16"
+      device: "cuda:0"
+      batch_size: 1
+    pipeline:
+      target_fps: 30
+      enable_motion_gating: false
+      skip_frames: 0
+      stale_frame_timeout_sec: 1.0
+    imaging:
+      enable_clahe: true
+      denoise_strength: 5
+    evidence:
+      record_video_clips: true
+      video_fourcc: "mp4v"
+      video_fps: 30
+      pre_event_buffer_seconds: 5.0
+      post_event_duration_seconds: 10.0
+
+  raspberry_pi_5:
+    description: "Raspberry Pi 5 + AI HAT+ 2 (BCM2712 + Hailo-10H NPU / NCNN fallback)"
+    detector:
+      backend: "auto"                  # Uses Hailo-10H NPU (.hef) when present, else NCNN / PyTorch CPU
+      model_path: "models/yolov11m_h10.hef"
+      alternate_model_path: "yolo11n_ncnn_model"
+      onnx_path: "yolo11n.onnx"
+      imgsz: 640
+      precision: "int8"
+      device: "auto"
+      batch_size: 1
+    pipeline:
+      target_fps: 25
+      enable_motion_gating: true
+      skip_frames: 1
+      stale_frame_timeout_sec: 2.0
+    imaging:
+      enable_clahe: true
+      denoise_strength: 3
+    evidence:
+      record_video_clips: true
+      video_fourcc: "mp4v"
+      video_fps: 20
+      pre_event_buffer_seconds: 3.0
+      post_event_duration_seconds: 5.0
+
+  development_host:
+    description: "x86_64 / Desktop GPU or CPU development profile"
+    detector:
+      backend: "pytorch"
+      fallback_backend: "onnx"
+      model_path: "yolov8n.pt"
+      onnx_path: "models/yolov8n.onnx"
+      imgsz: 640
+      precision: "fp32"
+      device: "cuda:0"
+      batch_size: 1
+    pipeline:
+      target_fps: 25
+      enable_motion_gating: false
+      skip_frames: 0
+      stale_frame_timeout_sec: 1.5
+    imaging:
+      enable_clahe: true
+      denoise_strength: 3
+    evidence:
+      record_video_clips: true
+      video_fourcc: "mp4v"
+      video_fps: 25
+      pre_event_buffer_seconds: 4.0
+      post_event_duration_seconds: 6.0
+
+camera_profiles:
+  picam_v3_imx708:
+    description: "Raspberry Pi Camera Module 3 (Sony IMX708 12MP CSI with PDAF VCM Autofocus)"
+    sensor: "Sony IMX708 1/1.43 inch CMOS 12MP"
+    has_optical_zoom: false
+    has_digital_zoom: true
+    max_digital_zoom: 6.0
+    has_gimbal: false
+    has_autofocus: true
+    interface: "libcamera / Picamera2 / rpicam-vid"
+    ports: ["CAM0", "CAM1"]
+
+  siyi_a8_mini:
+    description: "SIYI A8 mini 4K AI Gimbal Camera"
+    sensor: "Sony 1/1.7 inch CMOS 8MP"
+    has_optical_zoom: false
+    has_digital_zoom: true
+    max_digital_zoom: 6.0
+    has_gimbal: true
+    gimbal_yaw_range_deg: [-135.0, 135.0]
+    gimbal_pitch_range_deg: [-90.0, 25.0]
+    default_rtsp_url: "rtsp://192.168.144.25:8554/main.264"
+    udp_control_port: 37260
+    has_thermal: false
+
+  siyi_zr10:
+    description: "SIYI ZR10 2K 30x Hybrid Zoom Gimbal Camera"
+    sensor: "1/2.8 inch CMOS 4MP"
+    has_optical_zoom: true
+    max_optical_zoom: 10.0
+    has_digital_zoom: true
+    max_digital_zoom: 3.0
+    has_gimbal: true
+    gimbal_yaw_range_deg: [-135.0, 135.0]
+    gimbal_pitch_range_deg: [-90.0, 25.0]
+    default_rtsp_url: "rtsp://192.168.144.25:8554/main.264"
+    udp_control_port: 37260
+    has_thermal: false
+
+  siyi_zr30:
+    description: "SIYI ZR30 4K 180x Hybrid Zoom Gimbal Camera"
+    sensor: "1/1.8 inch Sony CMOS 8MP"
+    has_optical_zoom: true
+    max_optical_zoom: 30.0
+    has_digital_zoom: true
+    max_digital_zoom: 6.0
+    has_gimbal: true
+    gimbal_yaw_range_deg: [-135.0, 135.0]
+    gimbal_pitch_range_deg: [-90.0, 25.0]
+    default_rtsp_url: "rtsp://192.168.144.25:8554/main.264"
+    udp_control_port: 37260
+    has_thermal: false
+
+  siyi_zt30:
+    description: "SIYI ZT30 Optical + Thermal + Laser Rangefinder Gimbal Camera"
+    sensor: "Sony 4K + 640x512 Uncooled Thermal IR"
+    has_optical_zoom: true
+    max_optical_zoom: 30.0
+    has_digital_zoom: true
+    has_thermal: true
+    has_laser_rangefinder: true
+    default_rtsp_url: "rtsp://192.168.144.25:8554/main.264"
+    udp_control_port: 37260

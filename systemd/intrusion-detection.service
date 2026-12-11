@@ -1,0 +1,33 @@
+[Unit]
+Description=Edge AI Intrusion Detection & Tactical Surveillance Service
+After=network-online.target tailscaled.service multi-user.target
+Wants=network-online.target tailscaled.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/opt/intrusion_detection_pi5
+Environment=PYTHONUNBUFFERED=1
+Environment=OPENBLAS_CORETYPE=ARMV8
+ExecStart=/opt/intrusion_detection_pi5/run --live --pi --no-gui
+
+# Restart policies
+Restart=always
+RestartSec=5s
+
+# Graceful termination
+KillSignal=SIGINT
+TimeoutStopSec=15s
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=intrusion-detection
+
+# Resource Limits
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

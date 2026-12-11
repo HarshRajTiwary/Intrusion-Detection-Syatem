@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Explicit workflows: an unavailable camera is never replaced by a simulated feed.
+set -euo pipefail
+export OPENBLAS_CORETYPE="${OPENBLAS_CORETYPE:-ARMV8}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+if [ -x "$SCRIPT_DIR/.venv/bin/python" ]; then
+    PYTHON_BIN="${INTRUSION_PYTHON:-$SCRIPT_DIR/.venv/bin/python}"
+else
+    PYTHON_BIN="${INTRUSION_PYTHON:-$(command -v python3 || true)}"
+fi
+
+IS_JETSON=false
+[ -f /etc/nv_tegra_release ] && IS_JETSON=true
+
+IS_RPI=false
+if [ -f /proc/device-tree/model ] && grep -qi "raspberry pi" /proc/device-tree/model 2>/dev/null; then
+    IS_RPI=true
+fi
+
+MODE="${1:---help}"
+if [ "$#" -gt 0 ]; then shift; fi
+if [ "$MODE" = "--help" ] || [ "$MODE" = "-h" ]; then
+    echo 'Usage: ./run --siyi [OPTS] | --pi [OPTS] | --live [--siyi|--pi] | --preview | --export-ncnn | --replay VIDEO | --test | --benchmark | --dashboard | --status'
+    echo ''
+    echo 'Camera Selection Modes:'
+    echo '  ./run --siyi            Run live surveillance with SIYI A8 mini RTSP PTZ Gimbal Camera'
+    echo '  ./run --pi              Run live surveillance with Raspberry Pi CSI Camera (CAM0/CAM1)'
+    echo '  ./run --pi --sensor-id 1 Use second CSI camera port (CAM1) on Raspberry Pi'
+    echo '  ./run --live --siyi     Explicit live mode with SIYI A8 mini'
+    echo '  ./run --live --pi       Explicit live mode with Raspberry Pi CSI Camera'
+    echo '  ./run --preview         Run Pi Camera Module 3 standalone calibration preview server'
+    echo ''
+    echo 'Setup & Optimization:'
+    echo '  ./run --export-ncnn     Export yolo11n.pt -> yolo11n_ncnn_model for fast Pi 5 CPU inference'
+    echo ''
+    echo 'Other options:'
+    echo '  ./run --test            Run full test suite (pytest)'
+    echo '  ./run --replay VID      Replay recorded video file through detection pipeline'
+    echo '  ./run --dashboard       Start standalone web dashboard server'
+    echo '  ./run --status          Print hardware and system status'
+    echo '  ./run --diag            Run hardware and CSI camera diagnostics'
+    echo '  ./run --enable-boot [--siyi|--pi]  Enable 24/7 auto-start on boot (default: --siyi)'
+    echo '  ./run --disable-boot    Disable auto-start on boot'
+    echo '  ./run --service-status  Check background surveillance service status'
+    exit 0
+fi
+
+if [ -z "$PYTHON_BIN" ] || [ ! -x "$PYTHON_BIN" ]; then
+    echo "Python environment not found. Run ./scripts/install_dependencies.sh first." >&2
+    exit 1
+fi
+
+check_csi_health() {
+    if [ "$IS_JETSON" = true ]; then
+        if ! gst-launch-1.0 -q nvarguscamerasrc sensor-id=0 num-buffers=1 ! fakesink 2>/dev/null; then
+            echo -e "\033[1;33m[*] NVIDIA Argus Camera Daemon is locked by a previous session.\033[0m"
+            echo -e "\033[1;36m[*] Restarting daemon to unlock CSI CAM0 (sudo systemctl restart nvargus-daemon)...\033[0m"
+            sudo systemctl restart nvargus-daemon || true
+            sleep 1
+        fi
+    else
+        if command -v rpicam-hello >/dev/null 2>&1; then
+            rpicam-hello --list-cameras 2>/dev/null | head -n 10 || true
+        elif command -v libcamera-hello >/dev/null 2>&1; then
+            libcamera-hello --list-cameras 2>/dev/null | head -n 10 || true
+        fi
+    fi
+}
+
+case "$MODE" in
+    --test) exec "$PYTHON_BIN" -m pytest intrusion_system/tests -q "$@" ;;
+    --replay) exec "$PYTHON_BIN" scripts/replay_video.py --video "${1:?Supply a video path}" --save-annotated ;;
+    --benchmark) exec "$PYTHON_BIN" scripts/benchmark.py --frames "${1:-150}" ;;
+    --export-ncnn) exec "$PYTHON_BIN" scripts/export_pi5_model.py "$@" ;;
+    --preview) exec "$PYTHON_BIN" picam3_preview.py "$@" ;;
+    --restart-camera|--restart-daemon)
+        if [ "$IS_JETSON" = true ]; then
+            sudo systemctl restart nvargus-daemon
+        else
+            echo "[*] On Raspberry Pi 5, libcamera releases the CSI sensor automatically on process exit."
+        fi
+        exit 0
+        ;;
+    --enable-boot|--install-service) exec bash scripts/install_service.sh "$@" ;;
+    --disable-boot) sudo systemctl disable intrusion-detection.service && sudo systemctl stop intrusion-detection.service && echo "[+] Auto-start on boot disabled." ; exit 0 ;;
+    --service-status) sudo systemctl status intrusion-detection.service --no-pager ; exit 0 ;;
+    --pi|--live-pi) check_csi_health ; exec "$PYTHON_BIN" scripts/run_siyi_live.py --pi "$@" ;;
+    --siyi|--live-siyi) exec "$PYTHON_BIN" scripts/run_siyi_live.py --siyi "$@" ;;
+    --live|--camera)
+        case " $* " in
+            *" --pi "*) check_csi_health ;;
+        esac
+        exec "$PYTHON_BIN" scripts/run_siyi_live.py "$@"
+        ;;
+    --trt|--live-trt) exec "$PYTHON_BIN" scripts/run_siyi_live.py "$@" ;;
+    --laptop) exec "$PYTHON_BIN" intrusion_system/main.py --cam "${1:-0}" --gui ;;
+    --surveillance) exec "$PYTHON_BIN" intrusion_system/main.py "$@" ;;
+    --dashboard)
+        case " $* " in
+            *" --host "*) exec "$PYTHON_BIN" scripts/serve_dashboard.py "$@" ;;
+            *) exec "$PYTHON_BIN" scripts/serve_dashboard.py --host 0.0.0.0 "$@" ;;
+        esac
+        ;;
+    --eval) exec "$PYTHON_BIN" scripts/evaluate_dataset.py "$@" ;;
+    --status) exec "$PYTHON_BIN" intrusion_system/interface/status_cli.py "$@" ;;
+    --diag) exec bash scripts/hardware_diagnostics.sh "$@" ;;
+    *) echo "Unknown mode: $MODE. Use --help." >&2; exit 2 ;;
+esac

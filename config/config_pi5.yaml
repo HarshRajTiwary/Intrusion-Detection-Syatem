@@ -1,0 +1,147 @@
+# Raspberry Pi 5 Configuration for AI Intrusion Detection & Tactical Surveillance
+# Compatible with Pi Camera Module 3 (IMX708), Module 2 (IMX219), HQ (IMX477) via libcamera / Picamera2
+
+system:
+  hardware_profile: "raspberry_pi_5"
+  device_id: "pi5_surveillance_node_01"
+  log_level: "INFO"
+  log_file: "data/logs/intrusion_system_pi5.log"
+  max_log_bytes: 10485760         # 10MB
+  log_backup_count: 5
+  display: true                   # Auto-disabled when no X11/Wayland display is attached
+
+camera:
+  type: "csi"                     # "csi" (Pi libcamera), "siyi", "rtsp", "usb", "file", "synthetic"
+  model: "imx708"                 # "imx708" (Pi Cam 3), "imx219" (Pi Cam 2), "imx477" (HQ), "imx296" (GS)
+  source: "libcamera"             # "libcamera", "picamera2", "rpicam"
+  backend: "auto"                 # "auto" (picamera2 -> rpicam-vid -> gstreamer libcamerasrc)
+  sensor_id: 0                    # 0 = CAM0 port, 1 = CAM1 port on Raspberry Pi 5
+  width: 1280
+  height: 720
+  fps: 25
+  flip_method: 0                  # 0 = normal, 2 = 180-deg flip (upside-down mount), 4 = hflip, 6 = vflip
+  wbmode: 1                       # 1=auto, 2=tungsten, 3=fluorescent, 4=indoor, 5=daylight, 6=cloudy
+  contrast: 1.0
+  brightness: 0.0
+  saturation: 1.0
+  autofocus_mode: "continuous"    # "continuous", "auto", "manual" (for Pi Camera Module 3 IMX708)
+  queue_size: 3
+  reconnect_initial_delay_sec: 1.0
+  reconnect_max_delay_sec: 15.0
+  frozen_frame_timeout_sec: 3.0
+  stale_frame_timeout_sec: 2.0
+
+detection:
+  detector_backend: "auto"        # auto loads Hailo .hef on AI HAT+ 2, else NCNN / ONNX / PyTorch
+  model_path: "models/yolov11m_h10.hef"
+  allow_hog_fallback: false
+  target_classes: ["person"]
+  confidence_threshold: 0.30
+  nms_iou_threshold: 0.45
+  imgsz: 640                      # 640 for Hailo-10H HEF (or 416/320 for CPU NCNN)
+  device: "auto"                  # Auto-selects Hailo-10H NPU when .hef is loaded, else CPU
+  enable_motion_gating: true      # Conserves CPU when scene is completely static
+  static_inference_interval_sec: 1.0
+  max_motion_slices: 0            # Inspect up to 1 uncovered motion ROI for distant targets
+
+motion:
+  enabled: true
+  method: "mog2"
+  history: 500
+  warmup_frames: 35
+  var_threshold: 25.0
+  detect_shadows: false
+  analysis_width: 400
+  min_contour_area: 800
+  max_contour_area_ratio: 0.85
+  vegetation_noise_filter: true
+  camera_motion_compensation: false
+
+tracking:
+  tracker_type: "iou_centroid"
+  match_thresh: 0.50
+  track_buffer: 30
+
+temporal_confirmation:
+  min_consecutive_detections: 3
+  min_duration_seconds: 0.5
+  max_coast_seconds: 1.5
+  require_motion_overlap: true
+  require_movement: false
+
+zones:
+  enabled: true
+  mode: "general"                 # "general" or "perimeter_only"
+  list:
+    - name: "secure_perimeter"
+      restricted: true
+      min_dwell_time_seconds: 0.4
+      polygon:
+        - [0.10, 0.15]
+        - [0.90, 0.15]
+        - [0.90, 0.90]
+        - [0.10, 0.90]
+
+camera_control:
+  enabled: true
+  auto_follow: false
+  coarse_to_fine: true
+  max_zoom_factor: 6.0
+  settle_time_seconds: 1.2
+  return_to_overview_after_event: false
+  overview_pitch_deg: -15.0
+  overview_yaw_deg: 0.0
+  command_timeout_sec: 1.0
+  rate_limit_interval_sec: 0.4
+  digital_crop_fallback: true
+  zoom_step: 1
+
+imaging:
+  monitor_quality: true
+  min_brightness: 30.0
+  max_brightness: 235.0
+  min_laplacian_sharpness: 40.0
+  enable_clahe: true
+  clahe_clip_limit: 2.0
+  clahe_tile_grid_size: [8, 8]
+  night_mode_threshold_brightness: 45.0
+  adaptive_denoising: true
+
+events:
+  storage_root: "data"
+  database_path: "data/database/events.db"
+  evidence_dir: "data/events"
+  detected_intruder_dir: "detected_intruder"
+  record_video_clips: true
+  video_fourcc: "mp4v"
+  pre_event_seconds: 3.0
+  post_event_seconds: 5.0
+  cooldown_seconds: 3.0
+  max_storage_usage_percent: 85.0
+  min_free_space_mb: 2048
+  retention_days: 14
+  retention_check_interval_seconds: 3600
+  recordings_dir: "data/recordings"
+  max_recordings_mb: 2048
+  recording_segment_seconds: 300
+  max_pre_event_memory_mb: 128
+  max_post_event_memory_mb: 128
+  max_active_recordings: 4
+  cloud_sync_enabled: true
+  cloud_remote_base: "gdrive:video_intrusion/Intrusion_Detection_System"
+  delete_after_upload: true
+
+lora:
+  enabled: true
+  interval_seconds: 2.0
+  frequency_hz: 433000000
+  pin_sck: 23
+  pin_mosi: 19
+  pin_miso: 21
+  pin_cs: 24
+  pin_rst: 22
+
+monitoring:
+  watchdog_timeout_seconds: 30.0
+  health_check_interval_seconds: 2.0
+  metrics_export_path: "data/diagnostics/metrics_pi5.json"

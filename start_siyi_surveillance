@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Jetson Nano + SIYI AI Intrusion Detection & Tactical Surveillance Launcher
+# ==============================================================================
+# Usage:
+#   ./start_siyi_surveillance            # Run live surveillance with HUD & recording
+#   ./start_siyi_surveillance --upload   # Automatically upload to Google Drive on exit
+#   ./start_siyi_surveillance --shutdown # Power off Jetson when surveillance exits
+#   ./start_siyi_surveillance --no-gui   # Headless background / server mode
+# ==============================================================================
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+export OPENBLAS_CORETYPE="${OPENBLAS_CORETYPE:-ARMV8}"
+export DISPLAY="${DISPLAY:-:0}"
+PYTHON_BIN="${INTRUSION_PYTHON:-$SCRIPT_DIR/.venv/bin/python}"
+
+if [ ! -x "$PYTHON_BIN" ]; then
+    echo "[!] Error: Python virtual environment not found at $PYTHON_BIN" >&2
+    exit 1
+fi
+
+exec "$PYTHON_BIN" "$SCRIPT_DIR/scripts/run_siyi_live.py" "$@"
